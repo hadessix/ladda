@@ -5041,6 +5041,7 @@ function renderPrEmployees(){
   let html=`<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;gap:8px;flex-wrap:wrap;">
     <div style="font-size:16px;font-weight:600;">พนักงาน (${active.length} คน)${unassigned>0?` <span style="font-size:12px;color:var(--amber);background:var(--adim);border:1px solid var(--abr);padding:1px 7px;border-radius:10px;">${unassigned} ยังไม่มีสาย</span>`:''}</div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;">
+      ${!isHR()?`<button class="btn btn-b" onclick="openLoanOverview()">💰 ยอดค้าง</button>`:''}
       ${!isHR()?`<button class="btn ${_prAssignMode?'btn-a':'btn-b'}" onclick="_prAssignMode=!_prAssignMode;renderPayroll();">${_prAssignMode?'✅ เสร็จแล้ว':'⚡ กำหนดสาย'}</button>`:''}
       <button class="btn btn-b" onclick="openAllEmployees()">📋 ประวัติพนักงาน</button>
       <button class="btn btn-b" onclick="openAllVehicles()">🚐 ประวัติรถ</button>
@@ -5679,6 +5680,76 @@ function openEmpDetail(empId){
       ${statusBtns}
     </div>`
   );
+}
+
+// ── ภาพรวมยอดค้าง/เงินยืม/ค่าบัตร (admin) ──
+function _loanOvToggle(id){
+  const el=document.getElementById('lov-'+id);
+  if(el)el.style.display=el.style.display==='none'?'block':'none';
+}
+function openLoanOverview(){
+  if(isHR())return;
+  const loans=PR.loans.filter(l=>l.status==='active'&&(l.total_amount-l.paid_amount)>0.005);
+  const rem=l=>l.total_amount-(l.paid_amount||0);
+  const byEmp={};
+  loans.forEach(l=>{(byEmp[l.employee_id]=byEmp[l.employee_id]||[]).push(l);});
+  const typeLbl=t=>t==='permit'?'ค่าบัตร':t==='loan'?'เงินยืม':'อื่นๆ';
+  const tot={all:0,permit:0,loan:0,other:0};
+  loans.forEach(l=>{const r=rem(l);tot.all+=r;tot[l.type==='permit'?'permit':l.type==='loan'?'loan':'other']+=r;});
+  // เรียงสายตามลำดับเดียวกับหน้าพนักงาน (กลุ่ม → สายเดี่ยว)
+  const gIds=new Set(Object.values(S.groupMembers).flat());
+  const ordered=[];
+  [...S.groups].sort((a,b)=>(a.sort_order||0)-(b.sort_order||0)).forEach(g=>{
+    (S.groupMembers[g.id]||[]).map(id=>S.shops.find(s=>s.id===id)).filter(Boolean).sort((a,b)=>(a.sort_order||0)-(b.sort_order||0)).forEach(r=>ordered.push(r));
+  });
+  [...S.shops].sort((a,b)=>(a.sort_order||0)-(b.sort_order||0)).filter(r=>!gIds.has(r.id)).forEach(r=>ordered.push(r));
+  const sections=[];
+  const used=new Set();
+  const mkSection=(name,color,emps)=>{
+    if(!emps.length)return;
+    const rows=emps.map(e=>({e,ls:byEmp[e.id],sum:byEmp[e.id].reduce((s,l)=>s+rem(l),0)})).sort((a,b)=>b.sum-a.sum);
+    const sub=rows.reduce((s,r)=>s+r.sum,0);
+    const body=rows.map(({e,ls,sum})=>{
+      const detail=ls.map(l=>{
+        const pct=l.total_amount>0?Math.min(100,Math.round((l.paid_amount||0)/l.total_amount*100)):0;
+        return`<div style="padding:8px 0;border-top:1px dashed var(--border);">
+          <div style="display:flex;gap:8px;align-items:center;font-size:13px;"><span class="loan-tag loan-${l.type==='permit'?'permit':'loan'}">${l.description||typeLbl(l.type)}</span><span style="margin-left:auto;font-family:var(--mono);color:var(--amber);">${fmt(rem(l))} คงเหลือ</span></div>
+          <div style="font-size:12px;color:var(--text3);margin-top:2px;">รวม ${fmt(l.total_amount)} · ชำระแล้ว ${fmt(l.paid_amount||0)} · งวดละ ${fmt(l.per_period_amount)}</div>
+          <div style="height:4px;background:var(--bg);border-radius:2px;margin-top:5px;"><div style="height:100%;width:${pct}%;background:var(--amber);border-radius:2px;"></div></div>
+          ${_loanHistHtml(l)}
+        </div>`;}).join('');
+      return`<div style="border-bottom:1px solid var(--border);">
+        <div onclick="_loanOvToggle('${e.id}')" style="display:flex;align-items:center;gap:8px;padding:9px 4px;cursor:pointer;">
+          <span style="font-size:14px;font-weight:500;">${e.name}</span>
+          ${e.status!=='active'?`<span style="font-size:11px;color:var(--red);">${e.status==='blacklisted'?'ห้ามรับ':'ออกแล้ว'}</span>`:''}
+          <span style="font-size:11px;color:var(--text3);">${ls.length} รายการ</span>
+          <span style="margin-left:auto;font-family:var(--mono);font-size:14px;color:var(--amber);">${fmt(sum)}</span>
+          <button onclick="event.stopPropagation();openEmpDetail('${e.id}')" title="เปิดโปรไฟล์" style="background:transparent;border:1px solid var(--border);color:var(--text3);border-radius:5px;padding:2px 7px;font-size:11px;cursor:pointer;">👤</button>
+        </div>
+        <div id="lov-${e.id}" style="display:none;padding:0 4px 8px;">${detail}</div>
+      </div>`;}).join('');
+    sections.push(`<div style="background:var(--bg2);border:1px solid var(--border);border-radius:10px;padding:10px 12px;margin-bottom:10px;">
+      <div style="display:flex;align-items:center;gap:8px;margin-bottom:4px;"><span style="width:8px;height:8px;border-radius:50%;background:${color||'var(--text3)'};"></span><b style="font-size:14px;">${name}</b><span style="font-size:11px;color:var(--text3);">${rows.length} คน</span><span style="margin-left:auto;font-family:var(--mono);color:var(--amber);">${fmt(sub)}</span></div>
+      ${body}</div>`);
+  };
+  ordered.forEach(rt=>{
+    const emps=PR.employees.filter(e=>e.route_id===rt.id&&byEmp[e.id]);
+    emps.forEach(e=>used.add(e.id));
+    mkSection(rt.name,rt.color,emps);
+  });
+  mkSection('ไม่มีสาย / อื่นๆ','',PR.employees.filter(e=>!used.has(e.id)&&byEmp[e.id]));
+  const card=(l,v,c)=>`<div style="flex:1;min-width:130px;background:var(--bg2);border:1px solid var(--border);border-radius:10px;padding:10px 12px;"><div style="font-size:12px;color:var(--text3);">${l}</div><div style="font-family:var(--mono);font-size:18px;color:${c||'var(--text)'};margin-top:2px;">${fmt(v)}</div></div>`;
+  const nPeople=Object.keys(byEmp).length;
+  OM('💰 ยอดค้าง / เงินยืม / ค่าบัตร',
+    `<div style="padding:12px;">
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;">
+        ${card(`ยอดค้างรวม (${nPeople} คน · ${loans.length} รายการ)`,tot.all,'var(--amber)')}
+        ${card('ค่าบัตร',tot.permit)}${card('เงินยืม',tot.loan)}${card('อื่นๆ',tot.other)}
+      </div>
+      <div style="font-size:12px;color:var(--text3);margin-bottom:8px;">แตะชื่อเพื่อดูรายการและประวัติการชำระรายงวด · ปุ่ม 👤 เปิดโปรไฟล์</div>
+      ${sections.join('')||'<div style="color:var(--text3);padding:20px;text-align:center;">ไม่มียอดค้าง 🎉</div>'}
+    </div>`,
+    `<button class="btn btn-x" onclick="CMask()">ปิด</button>`);
 }
 
 function openAllEmployees(){
