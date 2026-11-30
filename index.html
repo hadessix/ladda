@@ -5545,6 +5545,31 @@ async function delLicensePhoto(empId){
   CM(); setTimeout(()=>openEmpDetail(empId),50);
 }
 
+// แจงประวัติการชำระของ loan 1 รายการ: งวดที่จ่ายแล้ว + งวดที่รอจ่าย + ยอดที่ไม่มีงวดรองรับ (ยกมา/กรอกเอง)
+function _loanHistHtml(l){
+  const rows=[];
+  PR.deductions.filter(d=>d.loan_id===l.id).forEach(d=>{
+    const en=PR.entries.find(x=>x.id===d.entry_id);
+    const pd=en&&PR.periods.find(p=>p.id===en.period_id);
+    if(!pd)return;
+    rows.push({key:pd.period_key,amount:d.amount||0,paid:pd.status==='paid'});
+  });
+  rows.sort((a,b)=>a.key.localeCompare(b.key));
+  const lbl=k=>{const[y,m,s]=k.split('-');return`${prSlotLbl(`${y}-${m}`,s)} ${prMonthLbl(`${y}-${m}`)}`;};
+  const paidRows=rows.filter(r=>r.paid);
+  const pendRows=rows.filter(r=>!r.paid);
+  const sumPaid=paidRows.reduce((s,r)=>s+r.amount,0);
+  const base=(l.paid_amount||0)-sumPaid; // ยอดที่ไม่มีงวดในระบบรองรับ
+  const line=(a,b,c)=>`<div style="display:flex;gap:8px;font-size:12px;padding:1px 0;color:${c||'var(--text2)'};"><span>${a}</span><span style="margin-left:auto;font-family:var(--mono);">${b}</span></div>`;
+  let h='';let n=0;
+  if(Math.abs(base)>0.005)h+=line(base>0?'ยอดยกมา / กรอกเอง (ก่อนมีงวดในระบบ)':'⚠ ยอดชำระแล้วน้อยกว่าผลรวมงวดที่จ่าย',(base>0?'+':'')+fmt(base),base>0?'var(--text3)':'var(--red)');
+  paidRows.forEach(r=>{n++;h+=line(`${n}. งวด ${lbl(r.key)}`,'+'+fmt(r.amount));});
+  pendRows.forEach(r=>{h+=line(`⏳ งวด ${lbl(r.key)} (รอจ่าย)`,fmt(r.amount),'var(--text3)');});
+  if(!h)return`<div style="font-size:12px;color:var(--text3);margin-top:6px;">ยังไม่มีงวดที่หักรายการนี้</div>`;
+  h+=`<div style="display:flex;gap:8px;font-size:12px;padding-top:3px;margin-top:3px;border-top:1px dashed var(--border);"><span>รวมชำระแล้ว</span><span style="margin-left:auto;font-family:var(--mono);color:var(--text);">${fmt(l.paid_amount||0)}</span></div>`;
+  return`<div style="margin-top:8px;padding:6px 8px;background:var(--bg3);border-radius:6px;">${h}</div>`;
+}
+
 function openEmpDetail(empId){
   const emp=PR.employees.find(e=>e.id===empId);if(!emp)return;
   const rt=S.shops.find(s=>s.id===emp.route_id)||S.groups.find(g=>g.id===emp.route_id);
@@ -5555,6 +5580,7 @@ function openEmpDetail(empId){
     loans.map(l=>{
       const rem=l.total_amount-l.paid_amount;
       const pct=l.total_amount>0?Math.min(100,Math.round(l.paid_amount/l.total_amount*100)):0;
+      const histHtml=_loanHistHtml(l);
       return`<div style="padding:10px 0;border-bottom:1px solid var(--border);">
         <div style="display:flex;align-items:center;gap:8px;margin-bottom:4px;">
           <span class="loan-tag loan-${l.status==='active'?(l.type==='permit'?'permit':'loan'):'done'}">${l.description||l.type}</span>
@@ -5563,6 +5589,7 @@ function openEmpDetail(empId){
         </div>
         <div style="font-size:12px;color:var(--text3);">รวม ${fmt(l.total_amount)} · ชำระแล้ว ${fmt(l.paid_amount)} · งวดละ ${fmt(l.per_period_amount)}</div>
         <div style="height:4px;background:var(--bg3);border-radius:2px;margin-top:6px;"><div style="height:100%;width:${pct}%;background:${l.status==='active'?'var(--amber)':'var(--green)'};border-radius:2px;transition:.3s;"></div></div>
+        ${histHtml}
       </div>`;
     }).join('');
   const permitPhotos=Array.isArray(emp.permit_photos)?emp.permit_photos:[];
