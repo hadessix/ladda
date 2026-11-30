@@ -4979,8 +4979,10 @@ async function saveAddDed(entryId,periodId){
 }
 
 function confirmMarkPaid(periodId){
-  if(!confirm('ยืนยันว่าจ่ายเงินครบแล้ว?\n\nระบบจะอัปเดตยอดผ่อนชำระของทุกคนในงวดนี้'))return;
-  markPeriodPaid(periodId);
+  // หน้ายืนยันในแอป แทน confirm() — กันเบราว์เซอร์บล็อกกล่องโต้ตอบแล้วปุ่มเงียบ
+  OM('ยืนยันจ่ายเงิน',
+    `<div style="padding:16px;font-size:15px;line-height:1.6;">ยืนยันว่าจ่ายเงินครบแล้ว?<br><span style="color:var(--text3);font-size:13px;">ระบบจะอัปเดตยอดผ่อนชำระของทุกคนในงวดนี้</span></div>`,
+    `<button class="btn" onclick="openPeriod('${periodId}')">ยกเลิก</button><button class="btn btn-g" onclick="markPeriodPaid('${periodId}')">✅ ยืนยันจ่ายแล้ว</button>`);
 }
 async function markPeriodPaid(periodId){
   const period=PR.periods.find(p=>p.id===periodId);if(!period)return;
